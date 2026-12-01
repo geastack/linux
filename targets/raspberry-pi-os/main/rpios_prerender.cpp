@@ -8,6 +8,7 @@
 #include "host/timers.h"
 #include "platform/prerender_fonts.h"
 #include "platform/prerender_worker.h"
+#include "platform/prerender_capture.h"
 #if __has_include("platform/prerender_video.h")
 #include "platform/prerender_video.h"
 #define GEA_RPIOS_PRERENDER_VIDEO 1
@@ -93,11 +94,11 @@ bool fastPngFileCompression()
 }
 
 void writePng(const char *path, int width, int height, bool fast, FILE *stream = nullptr,
-	const char *mode = "wb")
+	const char *mode = "wb", int x0 = 0, int y0 = 0)
 {
 	const auto *canvas = gea::platform::display::Display::canvas();
-	const auto *pixels = canvas->pixels();
 	int rowStride = canvas->strideBytes();
+	const auto *pixels = canvas->pixels() + y0 * (rowStride / sizeof(*canvas->pixels())) + x0;
 	const auto *data = reinterpret_cast<const std::uint8_t *>(pixels);
 	std::vector<std::uint8_t> converted;
 
@@ -171,7 +172,10 @@ void capture(const Request &request, bool reuse)
 		drawFrames(60, 0);
 	}
 
-	writePng(request.out.c_str(), request.width, request.height, fastPngFileCompression());
+	const auto region = gea::platform::prerender::prepareCaptureRegion(
+	    request.width, request.height, request.selector, request.transparent);
+	writePng(request.out.c_str(), region.width, region.height, fastPngFileCompression(),
+	         nullptr, "wb", region.x, region.y);
 }
 
 }
@@ -208,7 +212,7 @@ void finishPage()
 	drawFrames(60, 0);
 }
 
-std::vector<std::uint8_t> capturePng(bool fast)
+std::vector<std::uint8_t> capturePng(bool fast, const std::string &selector, bool transparent)
 {
 	char *bytes = nullptr;
 	std::size_t size = 0;
@@ -216,7 +220,9 @@ std::vector<std::uint8_t> capturePng(bool fast)
 	if (!stream) throw std::runtime_error("Could not open PNG memory stream");
 
 	try {
-		writePng(nullptr, httpWidth, httpHeight, fast, stream);
+		const auto region = gea::platform::prerender::prepareCaptureRegion(
+		    httpWidth, httpHeight, selector, transparent);
+		writePng(nullptr, region.width, region.height, fast, stream, "wb", region.x, region.y);
 	} catch (...) {
 		std::fclose(stream);
 		std::free(bytes);

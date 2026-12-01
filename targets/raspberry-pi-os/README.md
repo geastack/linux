@@ -122,10 +122,12 @@ hardware paths:
   observer/cache (no reader thread; SDL injects from the main loop).
 - `main/rpios_storage.cpp`, `rpios_network.cpp` — the storage and network backends (see Platform
   services above).
-- `main/rpios_audio.cpp`, `rpios_memory.cpp`, `rpios_apps.c`,
-  `rpios_app_platform.cpp` — audio stub (silent, same surface as macos/geaos),
-  desktop allocator, and single-app launcher recording (the AppManager
-  platform is installed at boot with the built app's id).
+- `main/rpios_audio.cpp`, `rpios_memory.cpp` — audio stub
+  (silent, same surface as macos/geaos) and desktop allocator.
+- `main/rpios_app_platform.cpp` — the GeaOS process model. Compiled only in a
+  GeaOS build (`GEA_GEAOS=1`, with `GEA_GEAOS_PACKAGE_DIR`, the geaos sources
+  and `-DGEA_GEAOS=1`); a single app never compiles or links GeaOS and runs
+  alone.
 
 Framework sources and include roots come from the shared manifest
 `core/gea_sources.sh` (resolved via `node_modules/@geastack/core`). Like the

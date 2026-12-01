@@ -244,6 +244,17 @@ extern "C" void rpios_display_toggle_fullscreen()
 
 extern "C" int rpios_display_window_scale() { return g_window_scale; }
 extern "C" Uint32 rpios_display_window_id() { return g_window ? SDL_GetWindowID(g_window) : 0; }
+// Home steps aside while an app (another process) is on screen.
+extern "C" void rpios_display_set_visible(bool visible)
+{
+	if (!g_window) return;
+	if (visible) {
+		SDL_ShowWindow(g_window);
+		SDL_RaiseWindow(g_window);
+	} else {
+		SDL_HideWindow(g_window);
+	}
+}
 extern "C" bool rpios_display_keyboard_focus() { return g_window && (SDL_GetWindowFlags(g_window) & SDL_WINDOW_INPUT_FOCUS); }
 
 // Rebuild the framebuffer + streaming texture at a new logical size (window
