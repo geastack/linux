@@ -30,7 +30,6 @@ resolve_package() { node -e 'const p=require("path");const r=require("module").c
 GEA_CORE="${GEA_CORE:-$(resolve_package @geastack/core)}"
 GEA_COMPILER="${GEA_COMPILER:-$(resolve_package @geastack/compiler)}"
 GEA_PLUGIN="${GEA_PLUGIN:-$(resolve_package @geastack/geatsc-plugin-gea)}"
-GEA_GEAOS="${GEA_GEAOS_PACKAGE_DIR:-$GEA_CORE/../geaos}"
 GEA_CLI="${GEA_CLI_BIN:?Use gea build --target raspberry-pi-os}"
 [[ -f "$GEA_CORE/gea_sources.sh" && -f "$GEA_COMPILER/dist/cli.js" && -f "$GEA_PLUGIN/dist/index.js" ]] || { echo "Missing native framework/compiler/plugin inputs" >&2; exit 1; }
 # No default: this package cannot know where the caller keeps its apps, and a
@@ -41,9 +40,9 @@ GEA_CLI="${GEA_CLI_BIN:?Use gea build --target raspberry-pi-os}"
 GEA_HOST_DIR="${GEA_HOST_DIR:-$GEA_CORE/../host}"
 GEA_ENGINE_DIR="${GEA_ENGINE_DIR:-$GEA_CORE/../engine}"
 GEA_ELEMENTS_DIR="${GEA_ELEMENTS_DIR:-$GEA_CORE/../elements}"
-GEA_GEAOS_PACKAGE_DIR="${GEA_GEAOS_PACKAGE_DIR:-$GEA_CORE/../geaos}"
 GEA_COMPILER_RUNTIME="${GEA_COMPILER_RUNTIME:-$GEA_COMPILER/src/targets/cpp/runtime}"
-export GEA_CORE GEA_HOST_DIR GEA_ENGINE_DIR GEA_ELEMENTS_DIR GEA_GEAOS_PACKAGE_DIR GEA_COMPILER_RUNTIME
+# A single app needs no geaos package; only a GeaOS build exports GEA_GEAOS_PACKAGE_DIR.
+export GEA_CORE GEA_HOST_DIR GEA_ENGINE_DIR GEA_ELEMENTS_DIR GEA_COMPILER_RUNTIME
 source "$GEA_CORE/gea_sources.sh"
 
 # Font metrics: match the default logical canvas (410x502, the amoled-2.06
@@ -165,7 +164,6 @@ CXX_SOURCES+=(
 
 # Single-app entry (no resident registry).
 CXX_SOURCES+=("$GEA_CORE/gea_app_entry.cpp")
-if [[ -f "$GEA_GEAOS/resident_apps.cpp" ]]; then CXX_SOURCES+=("$GEA_GEAOS/resident_apps.cpp"); fi
 if [[ -z "$HTTP_SOURCE" ]]; then
   while IFS= read -r __src; do
     [[ -n "$__src" && -f "$__src" ]] && CXX_SOURCES+=("$__src")
