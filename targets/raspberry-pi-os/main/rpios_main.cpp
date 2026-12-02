@@ -34,12 +34,6 @@
 #include "event.h"
 #include "events.h"
 #include "input.h"
-#if __has_include("resident_apps.h")
-#include "resident_apps.h"
-#define GEA_RPIOS_HAS_RESIDENT_APPS 1
-#else
-#define GEA_RPIOS_HAS_RESIDENT_APPS 0
-#endif
 #include "services/frame_scheduler.h"
 #include "css/declarative.h"
 #include "css/engine.h"
@@ -77,12 +71,16 @@ extern "C" int rpios_display_window_scale();
 extern "C" Uint32 rpios_display_window_id();
 extern "C" bool rpios_display_keyboard_focus();
 extern "C" int rpios_display_resize(int new_width, int new_height);
-extern "C" int gea_embedded_apps_launch(const char *app_id);
 extern "C" void rpios_install_wifi_driver();
 
+#if GEA_GEAOS
+// GeaOS builds only: the process model (rpios_app_platform.cpp).
 namespace gea::rpios {
 void installAppLauncherPlatform(const char *currentAppId);
+bool tickAppLauncherPlatform(bool frameShown);
+bool appLauncherPlatformWantsQuit();
 }
+#endif
 
 #ifndef GEA_RPIOS_APP_ID
 #define GEA_RPIOS_APP_ID "app"
@@ -106,18 +104,9 @@ double devicePixelRatio()
 // CSS animation engine. Mirrors the geaos main loop / @geastack/core runtime.cpp.
 void driveCssAnimations(std::uint32_t nowMs)
 {
-	const char *active = nullptr;
-#if GEA_RPIOS_HAS_RESIDENT_APPS
-	active = gea::framework::apps::ResidentApps::activeId();
-#endif
-	static char lastScanned[64] = {0};
-	static bool singleAppScanned = false;
-	const bool shouldScan = active ? std::strcmp(active, lastScanned) != 0 : !singleAppScanned;
-	if (shouldScan) {
-		if (active)
-			std::strncpy(lastScanned, active, sizeof(lastScanned) - 1);
-		else
-			singleAppScanned = true;
+	static bool started = false;
+	if (!started) {
+		started = true;
 		gea::css::DeclarativeAnimations::scanAndStart(nowMs);
 		gea::embedded::ui::StyleSheet::instance().startCssAnimations(nowMs);
 	}
@@ -382,7 +371,7 @@ void on_fatal(int sig, siginfo_t *info, void *ctx)
 }  // namespace
 
 // Optional app-owned process cleanup, before the native runtime/static teardown.
-// No callback on a skin/resident-app replacement; this is actual process exit.
+// This is actual process exit.
 extern "C" __attribute__((weak)) void gea_native_application_terminate() {}
 namespace {
 void geaRetireNativeProcess() noexcept {
@@ -448,10 +437,10 @@ int main(int argc, char **argv)
 
 	std::fprintf(stderr, "[rpios] init %dx%d dpr=%.1f app=%s\n", w, h, dpr, GEA_RPIOS_APP_ID);
 
-	// Record the app identity: AppManager platform (Apps.currentInstalledAppId)
-	// and the C-side current-id used by generated launcher code.
-	gea_embedded_apps_launch(GEA_RPIOS_APP_ID);
+#if GEA_GEAOS
+	// A GeaOS build hands the app identity to the GeaOS host.
 	gea::rpios::installAppLauncherPlatform(GEA_RPIOS_APP_ID);
+#endif
 	// Report the desktop's real link state — apps gate remote fetches on it.
 	rpios_install_wifi_driver();
 
@@ -484,11 +473,25 @@ int main(int argc, char **argv)
 	int64_t fps_window_app_frame_us = 0;
 	int64_t fps_window_tree_refresh_us = 0;
 
+#if GEA_GEAOS
+	bool firstFrameDone = false;  // tells a Home this app is up
+#endif
 	while (!g_stop) {
 		struct timespec t0;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 
 		pumpSdlEvents();
+
+#if GEA_GEAOS
+		// GeaOS: an app asked to leave by its Home exits like a closed
+		// window; Home sleeps (window hidden) while an app is on screen.
+		if (gea::rpios::appLauncherPlatformWantsQuit()) break;
+		if (gea::rpios::tickAppLauncherPlatform(firstFrameDone)) {
+			struct timespec idle{0, 20000000L};  // 20 ms
+			nanosleep(&idle, nullptr);
+			continue;
+		}
+#endif
 
 		// Minimized/hidden: keep pumping events (so quit works) but skip
 		// frames entirely; input dispatch is gated off in setPaused.
@@ -540,6 +543,9 @@ int main(int argc, char **argv)
 			gea::embedded::ui::NodeHandle(root).style().height(h);
 			tree.refresh(root, w, h);
 		}
+#if GEA_GEAOS
+		firstFrameDone = true;
+#endif
 
 		struct timespec t1;
 		clock_gettime(CLOCK_MONOTONIC, &t1);

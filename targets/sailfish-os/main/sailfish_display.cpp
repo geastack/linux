@@ -246,6 +246,18 @@ extern "C" void sailfish_display_toggle_fullscreen()
 
 extern "C" int sailfish_display_window_scale() { return g_window_scale; }
 
+// Home steps aside while an app (another process) is on screen.
+extern "C" void sailfish_display_set_visible(bool visible)
+{
+	if (!g_window) return;
+	if (visible) {
+		SDL_ShowWindow(g_window);
+		SDL_RaiseWindow(g_window);
+	} else {
+		SDL_HideWindow(g_window);
+	}
+}
+
 // Rebuild the framebuffer + streaming texture at a new logical size (window
 // resized or fullscreen toggled). The canvas rebinds to the new buffer; the
 // caller (sailfish_main) then updates the framework viewport metrics and marks

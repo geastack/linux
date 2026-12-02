@@ -1,36 +1,52 @@
 /* targets/raspberry-pi-os/main/rpios_app_platform.cpp
- * AppManager platform stub. Single-app build — Apps.launch() just records the
- * requested id and returns success. No process swap.
- * (Linux analogue of targets/geaos/main/geaos_app_platform.cpp.) */
-#include "apps.h"
-#include <string>
+ * The GeaOS process model for the desktop build: a Home build runs installed
+ * apps as their own processes (and hides while one is on screen), an app
+ * started by a Home answers to it, anything else runs alone
+ * (geaos_process.h, processPlatform). */
+#include "geaos_process.h"
 
-namespace {
-
-class LinuxAppLauncherPlatform final : public gea::framework::apps::AppLauncherPlatform {
-public:
-	explicit LinuxAppLauncherPlatform(std::string currentId) : currentId_(std::move(currentId)) {}
-	const char *currentInstalledAppId() override { return currentId_.c_str(); }
-	bool runningAppIsLauncher(const char *launcherAppId) override
-	{
-		if (!launcherAppId) return false;
-		return currentId_ == launcherAppId;
-	}
-	bool launchInstalledApp(const char *) override { return false; }
-private:
-	std::string currentId_;
-};
-
-}  // namespace
+extern "C" void rpios_display_set_visible(bool visible);
 
 namespace gea::rpios {
 
+namespace {
+
+const char *targetKey()
+{
+#if defined(__aarch64__)
+	return "linux-arm64";
+#elif defined(__x86_64__)
+	return "linux-x64";
+#elif defined(__arm__)
+	return "linux-arm";
+#else
+	return "linux";
+#endif
+}
+
+bool g_hidden = false;
+
+}  // namespace
+
 void installAppLauncherPlatform(const char *currentAppId)
 {
-	static LinuxAppLauncherPlatform *instance = nullptr;
-	if (instance) return;
-	instance = new LinuxAppLauncherPlatform(currentAppId ? currentAppId : "");
-	gea::framework::apps::AppManager::setPlatform(instance);
+	gea::geaos::processPlatform::install({currentAppId ? currentAppId : "", targetKey(), "", ""});
 }
+
+// Once per loop turn. True while this shell should not draw: Home with an
+// app on screen.
+bool tickAppLauncherPlatform(bool frameShown)
+{
+	using namespace gea::geaos;
+	processPlatform::tick(frameShown);
+	const bool covered = processPlatform::covered();
+	if (covered != g_hidden) {
+		g_hidden = covered;
+		rpios_display_set_visible(!covered);
+	}
+	return covered;
+}
+
+bool appLauncherPlatformWantsQuit() { return gea::geaos::processPlatform::quitRequested(); }
 
 }  // namespace gea::rpios

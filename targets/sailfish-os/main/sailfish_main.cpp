@@ -64,14 +64,18 @@ extern "C" void sailfish_display_present();
 extern "C" void sailfish_display_toggle_fullscreen();
 extern "C" int sailfish_display_window_scale();
 extern "C" int sailfish_display_resize(int new_width, int new_height);
-extern "C" int gea_embedded_apps_launch(const char *app_id);
 extern "C" void sailfish_runtime_storage_load();
 extern "C" void sailfish_runtime_storage_flush();
 extern "C" void sailfish_install_wifi_driver();
 
+#if GEA_GEAOS
+// GeaOS builds only: the process model (sailfish_app_platform.cpp).
 namespace gea::sailfish {
 void installAppLauncherPlatform(const char *currentAppId);
+bool tickAppLauncherPlatform(bool frameShown);
+bool appLauncherPlatformWantsQuit();
 }
+#endif
 
 #ifndef GEA_SAILFISH_APP_ID
 #define GEA_SAILFISH_APP_ID "app"
@@ -450,7 +454,7 @@ void on_fatal(int sig, siginfo_t *info, void *ctx)
 }  // namespace
 
 // Optional app-owned process cleanup, before the native runtime/static teardown.
-// No callback on a skin/resident-app replacement; this is actual process exit.
+// This is actual process exit.
 extern "C" __attribute__((weak)) void gea_native_application_terminate() {}
 namespace {
 void geaRetireNativeProcess() noexcept {
@@ -501,10 +505,10 @@ int main(int argc, char **argv)
 
 	std::fprintf(stderr, "[sailfish] init %dx%d dpr=%.1f app=%s\n", w, h, dpr, GEA_SAILFISH_APP_ID);
 
-	// Record the app identity: AppManager platform (Apps.currentInstalledAppId)
-	// and the C-side current-id used by generated launcher code.
-	gea_embedded_apps_launch(GEA_SAILFISH_APP_ID);
+#if GEA_GEAOS
+	// A GeaOS build hands the app identity to the GeaOS host.
 	gea::sailfish::installAppLauncherPlatform(GEA_SAILFISH_APP_ID);
+#endif
 	// Report the desktop's real link state — apps gate remote fetches on it.
 	sailfish_install_wifi_driver();
 
@@ -541,11 +545,25 @@ int main(int argc, char **argv)
 	int64_t fps_window_app_frame_us = 0;
 	int64_t fps_window_tree_refresh_us = 0;
 
+#if GEA_GEAOS
+	bool firstFrameDone = false;  // tells a Home this app is up
+#endif
 	while (!g_stop) {
 		struct timespec t0;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 
 		pumpSdlEvents();
+
+#if GEA_GEAOS
+		// GeaOS: an app asked to leave by its Home exits like a closed
+		// window; Home sleeps (window hidden) while an app is on screen.
+		if (gea::sailfish::appLauncherPlatformWantsQuit()) break;
+		if (gea::sailfish::tickAppLauncherPlatform(firstFrameDone)) {
+			struct timespec idle{0, 20000000L};  // 20 ms
+			nanosleep(&idle, nullptr);
+			continue;
+		}
+#endif
 
 		// Minimized/hidden: keep pumping events (so quit works) but skip
 		// frames entirely; input dispatch is gated off in setPaused.
@@ -599,6 +617,9 @@ int main(int argc, char **argv)
 			gea::embedded::ui::NodeHandle(root).style().height(h);
 			tree.refresh(root, w, h);
 		}
+#if GEA_GEAOS
+		firstFrameDone = true;
+#endif
 
 		struct timespec t1;
 		clock_gettime(CLOCK_MONOTONIC, &t1);
