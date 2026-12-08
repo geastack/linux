@@ -474,8 +474,38 @@ struct GeaNativeTerminationGuard {
 };
 }
 
+// libhybris / bionic TLS compatibility (aarch64).
+//
+// Android code that libhybris loads into this process (its bionic linker and
+// the vendor EGL/GLES driver) uses fixed TLS slots at TPIDR_EL0 + 0..63
+// (TLS_SLOT_DTV ... TLS_SLOT_ART_THREAD_SELF). glibc places the *main
+// executable's* own TLS block right after its 16-byte TCB, at TP + 16, so any
+// thread_local in this binary overlaps those slots: the driver then reads app
+// data as pointers and the process dies with SIGSEGV inside libhybris
+// (BionicAllocator::realloc) during SDL_CreateRenderer(). Sailfish's
+// /etc/ld.so.preload libtls-padding.so only reserves the slots for
+// executables that have no TLS segment of their own.
+//
+// Raising the executable's PT_TLS alignment to 64 makes glibc start the block
+// at TP + 64, clear of the bionic slots (Android requires the same alignment of
+// arm64 executables). main() touches the variable so it cannot be discarded.
+#if defined(__aarch64__)
+alignas(64) thread_local volatile unsigned char gea_sailfish_bionic_tls_reserve = 0;
+#endif
+
 int main(int argc, char **argv)
 {
+#if defined(__aarch64__)
+	{
+		void *tp = nullptr;
+		asm volatile("mrs %0, tpidr_el0" : "=r"(tp));
+		const long off = (long)((const char *)&gea_sailfish_bionic_tls_reserve - (const char *)tp);
+		if (off < 64)
+			std::fprintf(stderr, "[sailfish] warning: executable TLS starts at TP+%ld, overlapping the bionic "
+			                     "TLS slots used by libhybris GL drivers; expect a crash in SDL_CreateRenderer\n", off);
+		gea_sailfish_bionic_tls_reserve = 1;
+	}
+#endif
 	GeaNativeTerminationGuard terminationGuard;
 	(void)argc; (void)argv;
 
