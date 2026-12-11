@@ -2,6 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { spawnSync } from 'node:child_process'
+import { createRequire } from 'node:module'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import sharp from 'sharp'
 
@@ -44,10 +45,6 @@ const versionMatch = typeof npmVersion === 'string' && npmVersion.match(/^(\d+\.
 if (!versionMatch) throw new Error('package.json version must be a valid x.y.z version with optional prerelease and build metadata')
 const rpmVersion = versionMatch[1] + (versionMatch[2] ? `~${versionMatch[2].replaceAll('-', '.')}` : '')
 const entry = app.entry || 'index.tsx'
-// GEA_GEAOS=1 builds GeaOS itself (app model, host `apps` API, this target's
-// process model in sailfish_app_platform.cpp, -DGEA_GEAOS=1). A single app
-// never compiles, includes or links GeaOS.
-const geaosBuild = process.env.GEA_GEAOS === '1'
 if (!fs.existsSync(path.join(appDir, entry))) throw new Error(`app entry missing: ${entry}`)
 const packageName = `harbour-gea-${app.id}`
 const generated = path.join(here, 'generated', app.id)
@@ -72,7 +69,7 @@ fs.rmSync(stage, { recursive: true, force: true })
 fs.mkdirSync(stage, { recursive: true })
 const copyTree = (from, to) => fs.cpSync(from, to, { recursive: true,
   filter: (item) => !['.git', 'node_modules', 'dist', 'build', 'test', 'tests', '.build-test'].includes(path.basename(item)) })
-const frameworkPackages = ['core', 'host', 'engine', 'elements', ...(geaosBuild ? ['geaos'] : [])]
+const frameworkPackages = ['core', 'host', 'engine', 'elements']
 for (const name of frameworkPackages) {
   const source = path.join(coreRepo, 'packages', name)
   if (!fs.existsSync(source)) throw new Error(`missing framework package: ${source}`)
@@ -84,15 +81,14 @@ copyTree(path.join(here, 'include'), path.join(stage, 'platform/include'))
 fs.copyFileSync(path.join(here, 'CMakeLists.txt'), path.join(stage, 'CMakeLists.txt'))
 
 const env = Object.fromEntries(frameworkPackages.map((name) => [
-  ({ core: 'GEA_CORE', host: 'GEA_HOST_DIR', engine: 'GEA_ENGINE_DIR', elements: 'GEA_ELEMENTS_DIR', geaos: 'GEA_GEAOS_PACKAGE_DIR' })[name],
+  ({ core: 'GEA_CORE', host: 'GEA_HOST_DIR', engine: 'GEA_ENGINE_DIR', elements: 'GEA_ELEMENTS_DIR' })[name],
   path.join(stage, 'framework', name).replaceAll('\\', '/')]))
-const { includeFlags, cSources, cxxSources, geaosIncludeFlags, geaosCxxSources } = await import(pathToFileURL(path.join(coreRepo, 'packages/core/gea_sources.mjs')))
+const { includeFlags, cSources, cxxSources } = await import(pathToFileURL(path.join(coreRepo, 'packages/core/gea_sources.mjs')))
 const rel = (file) => path.relative(stage, file).replaceAll('\\', '/')
 const c = cSources(env).map(rel)
 const cxx = cxxSources({ ...env, GEA_DESKTOP_WEBSOCKET_CURL: '1' }).filter((s) => !/\/(?:host\/camera|runtime|services\/[a-z_]+)\.cpp$/.test(s)).map(rel)
 if (!cxx.some((s) => s.endsWith('/host/websocket_curl.cpp'))) throw new Error('framework does not provide the native Linux WebSocket transport')
 for (const name of ['display', 'audio', 'memory', 'network', 'sensors', 'storage', 'storage_bridge', 'timers', 'main']) cxx.push(`platform/main/sailfish_${name}.cpp`)
-if (geaosBuild) cxx.push(...geaosCxxSources(env).map(rel), 'platform/main/sailfish_app_platform.cpp')
 cxx.push('framework/core/gea_app_entry.cpp')
 for (const line of fs.readFileSync(path.join(generated, 'geatsc-sources.txt'), 'utf8').split(/\r?\n/).filter(Boolean)) {
   const file = path.resolve(line)
@@ -102,12 +98,51 @@ for (const line of fs.readFileSync(path.join(generated, 'geatsc-sources.txt'), '
 for (const name of ['gea_embedded_font_generated.cpp', 'gea_embedded_assets_generated.cpp']) {
   if (fs.existsSync(path.join(generated, name))) cxx.push(`generated/${name}`)
 }
-const includes = ['platform/include', 'generated', ...[...includeFlags(env), ...(geaosBuild ? geaosIncludeFlags(env) : [])].map((s) => rel(s.slice(2)))]
+
+// The app's own native code (gea.nativeSources): a path relative to the app,
+// or a file in one of its packages (`@scope/pkg/dir/file.cpp`), the same
+// resolution as `gea apps inspect`. A package is staged whole, so its sources
+// keep the relative includes between them; an app file is staged with its
+// folder. Each source's folder is an include directory, as on the other targets.
+const appRequire = createRequire(path.join(appDir, 'package.json'))
+const packageRootOf = (file) => {
+  for (let dir = path.dirname(file); dir !== path.dirname(dir); dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, 'package.json'))) return dir
+  }
+  throw new Error(`no package around ${file}`)
+}
+const stagedPackages = new Map()
+const appNativeIncludes = []
+for (const source of app.nativeSources || []) {
+  const local = path.resolve(appDir, source)
+  let staged
+  if (fs.existsSync(local)) {
+    if (!local.startsWith(appDir + path.sep)) throw new Error(`native source outside the app: ${source}`)
+    const folder = path.relative(appDir, path.dirname(local))
+    copyTree(path.dirname(local), path.join(stage, 'app', folder))
+    staged = path.join(stage, 'app', path.relative(appDir, local))
+  } else {
+    const file = appRequire.resolve(source)
+    const root = packageRootOf(file)
+    if (!stagedPackages.has(root)) {
+      const name = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).name || path.basename(root)
+      const target = path.join(stage, 'native', name.replace(/^@/, '').replaceAll('/', '__'))
+      copyTree(root, target)
+      stagedPackages.set(root, target)
+    }
+    staged = path.join(stagedPackages.get(root), path.relative(root, file))
+  }
+  if (/\.c$/.test(staged)) c.push(rel(staged))
+  else if (/\.(?:cpp|cc|cxx)$/.test(staged)) cxx.push(rel(staged))
+  else throw new Error(`unsupported Sailfish native source: ${source}`)
+  appNativeIncludes.push(rel(path.dirname(staged)))
+}
+const includes = ['platform/include', 'generated', ...appNativeIncludes, ...includeFlags(env).map((s) => rel(s.slice(2)))]
 for (const file of [...c, ...cxx]) if (!fs.existsSync(path.join(stage, file))) throw new Error(`source missing: ${file}`)
 const cmakeList = (key, values) => `set(${key}\n${values.map((s) => `  "${'${CMAKE_CURRENT_SOURCE_DIR}'}/${s}"`).join('\n')}\n)\n`
 fs.writeFileSync(path.join(stage, 'sources.cmake'),
   `set(GEA_PACKAGE_NAME "${packageName}")\nset(GEA_APP_ID "${app.id}")\nset(GEA_APP_TITLE "${appName}")\nset(GEA_SAILFISH_ORGANIZATION_NAME "${organizationName}")\nset(GEA_SAILFISH_APPLICATION_NAME "${applicationName}")\n` +
-  `set(GEA_SAILFISH_DEFAULT_DPR ${devicePixelRatio})\nset(GEA_GEAOS ${geaosBuild ? 'ON' : 'OFF'})\n` +
+  `set(GEA_SAILFISH_DEFAULT_DPR ${devicePixelRatio})\n` +
   cmakeList('GEA_INCLUDE_DIRS', [...new Set(includes)]) + cmakeList('GEA_C_SOURCES', c) + cmakeList('GEA_CXX_SOURCES', cxx))
 const icon = app.icons?.['512'] || app.icons?.['256'] || app.icons?.['128']
 if (!icon || !fs.existsSync(path.join(appDir, icon))) throw new Error('app needs an icon source')

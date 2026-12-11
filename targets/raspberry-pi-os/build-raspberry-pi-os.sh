@@ -44,19 +44,6 @@ GEA_COMPILER_RUNTIME="${GEA_COMPILER_RUNTIME:-$GEA_COMPILER/src/targets/cpp/runt
 export GEA_CORE GEA_HOST_DIR GEA_ENGINE_DIR GEA_ELEMENTS_DIR GEA_COMPILER_RUNTIME
 source "$GEA_CORE/gea_sources.sh"
 
-# GEA_GEAOS=1 builds GeaOS itself: the app model, the host's `apps` API and
-# this target's process model (rpios_app_platform.cpp), compiled with
-# -DGEA_GEAOS=1. A single app never compiles, includes or links GeaOS.
-GEAOS_BUILD=0
-GEAOS_CXXFLAGS=()
-if [[ "${GEA_GEAOS:-0}" == 1 ]]; then
-  GEAOS_BUILD=1
-  GEA_GEAOS_PACKAGE_DIR="${GEA_GEAOS_PACKAGE_DIR:-$GEA_CORE/../geaos}"
-  [[ -f "$GEA_GEAOS_PACKAGE_DIR/geaos_process.h" ]] || { echo "GEA_GEAOS=1 needs GEA_GEAOS_PACKAGE_DIR (no geaos_process.h in $GEA_GEAOS_PACKAGE_DIR)" >&2; exit 1; }
-  export GEA_GEAOS_PACKAGE_DIR
-  GEAOS_CXXFLAGS=(-DGEA_GEAOS=1)
-fi
-
 # Font metrics: match the default logical canvas (410x502, the amoled-2.06
 # shape most apps are tuned for). Tunable via env, like the other targets.
 FONT_VW="${GEA_RPIOS_FONT_VIEWPORT_WIDTH:-410}"
@@ -150,9 +137,6 @@ INCLUDES=(
   -I"$APP_DIR/native"
 )
 while IFS= read -r __inc; do INCLUDES+=("$__inc"); done < <(gea_fw_include_flags)
-if (( GEAOS_BUILD )); then
-  while IFS= read -r __inc; do INCLUDES+=("$__inc"); done < <(gea_geaos_include_flags)
-fi
 
 C_SOURCES=()
 while IFS= read -r __src; do C_SOURCES+=("$__src"); done < <(gea_fw_c_sources)
@@ -174,11 +158,6 @@ CXX_SOURCES+=(
   "$TARGET_DIR/main/rpios_timers.cpp"
   "$TARGET_DIR/main/rpios_main.cpp"
 )
-if (( GEAOS_BUILD )); then
-  GEAOS_CXX_SOURCES="$(gea_geaos_cxx_sources)" || exit 1
-  while IFS= read -r __src; do CXX_SOURCES+=("$__src"); done < <(printf '%s\n' "$GEAOS_CXX_SOURCES")
-  CXX_SOURCES+=("$TARGET_DIR/main/rpios_app_platform.cpp")
-fi
 
 # Single-app entry.
 CXX_SOURCES+=("$GEA_CORE/gea_app_entry.cpp")
@@ -279,7 +258,7 @@ if [[ -n "$HTTP_SOURCE" ]]; then
 fi
 
 CFLAGS_COMMON=(-O3 -DGEA_EMBEDDED_GIF_C_API "${GENERATED_FONT_CFLAGS[@]}" -funwind-tables "${INCLUDES[@]}")
-CXXFLAGS_COMMON=(-std=c++20 -O3 "${GENERATED_FONT_CFLAGS[@]}" ${GEAOS_CXXFLAGS[@]+"${GEAOS_CXXFLAGS[@]}"} -DNDEBUG -funwind-tables \
+CXXFLAGS_COMMON=(-std=c++20 -O3 "${GENERATED_FONT_CFLAGS[@]}" -DNDEBUG -funwind-tables \
   -DGEA_EMBEDDED_TTF_RUNTIME_FONTS=1 -DGEA_EMBEDDED_TTF_FREETYPE=1 -DGEA_CSS_FONT_STRETCH=1 \
   -DGEA_RPIOS_APP_ID="\"$APP_ID\"" -DGEA_RPIOS_APP_TITLE="\"$APP_NAME\"" \
   -include "$TARGET_DIR/include/rpios_prelude.h" "${SDL_CFLAGS[@]}" "${FONT_CFLAGS[@]}" "${PNG_CFLAGS[@]}" "${PIXEL_CFLAGS[@]}" "${INCLUDES[@]}")

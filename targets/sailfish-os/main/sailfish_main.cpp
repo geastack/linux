@@ -30,6 +30,7 @@
 #include "app.h"
 #include "display.h"
 #include "host/storage.h"
+#include "host/system.h"
 #include "host/timers.h"
 #include "event.h"
 #include "events.h"
@@ -67,15 +68,6 @@ extern "C" int sailfish_display_resize(int new_width, int new_height);
 extern "C" void sailfish_runtime_storage_load();
 extern "C" void sailfish_runtime_storage_flush();
 extern "C" void sailfish_install_wifi_driver();
-
-#if GEA_GEAOS
-// GeaOS builds only: the process model (sailfish_app_platform.cpp).
-namespace gea::sailfish {
-void installAppLauncherPlatform(const char *currentAppId);
-bool tickAppLauncherPlatform(bool frameShown);
-bool appLauncherPlatformWantsQuit();
-}
-#endif
 
 #ifndef GEA_SAILFISH_APP_ID
 #define GEA_SAILFISH_APP_ID "app"
@@ -505,10 +497,8 @@ int main(int argc, char **argv)
 
 	std::fprintf(stderr, "[sailfish] init %dx%d dpr=%.1f app=%s\n", w, h, dpr, GEA_SAILFISH_APP_ID);
 
-#if GEA_GEAOS
-	// A GeaOS build hands the app identity to the GeaOS host.
-	gea::sailfish::installAppLauncherPlatform(GEA_SAILFISH_APP_ID);
-#endif
+	// A system shell linked into the app learns which app this is.
+	gea::host::system::start(GEA_SAILFISH_APP_ID);
 	// Report the desktop's real link state — apps gate remote fetches on it.
 	sailfish_install_wifi_driver();
 
@@ -545,25 +535,21 @@ int main(int argc, char **argv)
 	int64_t fps_window_app_frame_us = 0;
 	int64_t fps_window_tree_refresh_us = 0;
 
-#if GEA_GEAOS
-	bool firstFrameDone = false;  // tells a Home this app is up
-#endif
+	bool firstFrameDone = false;  // tells a system shell this app is up
 	while (!g_stop) {
 		struct timespec t0;
 		clock_gettime(CLOCK_MONOTONIC, &t0);
 
 		pumpSdlEvents();
 
-#if GEA_GEAOS
-		// GeaOS: an app asked to leave by its Home exits like a closed
-		// window; Home sleeps (window hidden) while an app is on screen.
-		if (gea::sailfish::appLauncherPlatformWantsQuit()) break;
-		if (gea::sailfish::tickAppLauncherPlatform(firstFrameDone)) {
+		// A system shell may ask this app to leave (like a closed window), or
+		// keep it asleep while another app is on screen.
+		if (gea::host::system::wantsQuit()) break;
+		if (gea::host::system::idle(firstFrameDone)) {
 			struct timespec idle{0, 20000000L};  // 20 ms
 			nanosleep(&idle, nullptr);
 			continue;
 		}
-#endif
 
 		// Minimized/hidden: keep pumping events (so quit works) but skip
 		// frames entirely; input dispatch is gated off in setPaused.
@@ -617,9 +603,7 @@ int main(int argc, char **argv)
 			gea::embedded::ui::NodeHandle(root).style().height(h);
 			tree.refresh(root, w, h);
 		}
-#if GEA_GEAOS
 		firstFrameDone = true;
-#endif
 
 		struct timespec t1;
 		clock_gettime(CLOCK_MONOTONIC, &t1);
