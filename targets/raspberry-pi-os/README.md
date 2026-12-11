@@ -124,10 +124,9 @@ hardware paths:
   services above).
 - `main/rpios_audio.cpp`, `rpios_memory.cpp` — audio stub
   (silent, same surface as macos/geaos) and desktop allocator.
-- `main/rpios_app_platform.cpp` — the GeaOS process model. Compiled only in a
-  GeaOS build (`GEA_GEAOS=1`, with `GEA_GEAOS_PACKAGE_DIR`, the geaos sources
-  and `-DGEA_GEAOS=1`); a single app never compiles or links GeaOS and runs
-  alone.
+- The main loop calls the system-shell hooks of `host/system.h` (start,
+  idle, wantsQuit). They do nothing unless the app links a shell through its
+  own `gea.nativeSources`, so a single app runs alone.
 
 Framework sources and include roots come from the shared manifest
 `core/gea_sources.sh` (resolved via `node_modules/@geastack/core`). Like the
