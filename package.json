@@ -28,10 +28,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@geastack/compiler": "^1.0.96",
-    "@geastack/core": "^0.1.92",
-    "@geastack/engine": "^0.1.60",
-    "@geastack/geatsc-plugin-gea": "^0.1.42",
+    "@geastack/compiler": "^1.0.98",
+    "@geastack/core": "^0.1.96",
+    "@geastack/engine": "^0.1.64",
+    "@geastack/geatsc-plugin-gea": "^0.1.43",
     "sharp": "^0.35.5"
   },
   "scripts": {
