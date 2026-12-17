@@ -28,7 +28,7 @@
     "access": "public"
   },
   "dependencies": {
-    "@geastack/compiler": "^1.0.98",
+    "@geastack/compiler": "^1.0.101",
     "@geastack/core": "^0.1.96",
     "@geastack/engine": "^0.1.64",
     "@geastack/geatsc-plugin-gea": "^0.1.43",
