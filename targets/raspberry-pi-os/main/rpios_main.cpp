@@ -338,7 +338,6 @@ void dispatchPendingEvents()
 			break;
 		case gea::framework::events::EventType::Frame:
 		case gea::framework::events::EventType::Timeout:
-		case gea::framework::events::EventType::SettingsToggle:
 			break;
 		}
 	}
