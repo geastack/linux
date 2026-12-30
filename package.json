@@ -35,6 +35,7 @@
     "sharp": "^0.35.5"
   },
   "scripts": {
+    "ci:test": "npm test",
     "test": "for f in $(git ls-files | grep -E '(^|/)(test[-_][^/]*|[^/]*\\.test)\\.mjs$'); do echo \"==> $f\"; node \"$f\" || exit 1; done"
   }
 }
